@@ -125,6 +125,9 @@ round answering them. So a review runs in two passes:
 5. **Of what went through the second pass, only confirmed findings are published**, each
    pointing at both files it rests on. A refuted finding is not published and not raised
    again; it becomes a line of the feedback log (below).
+6. **A finding marked outside the diff is not published to the merge request** — the author
+   did not touch that code. It becomes a bug-report draft in `bugs/`, filed on the lead's
+   word.
 
 ## A finding not published to the merge request dies with the round
 

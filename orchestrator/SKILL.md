@@ -95,7 +95,7 @@ rules.
 |----------|----------|------|
 | Constraints | before any hire, capacity, herdr server, glab, native-first | protocols/constraints.md |
 | Hire | delegate, найми, раздай, give this to an agent, task text | protocols/hire.md |
-| Pipeline | chain, unattended, after the merge, await-mr, sequence, следи, watch my queue, await-validation, CI, pipeline, deploy, await-ci, await-job | protocols/pipeline.md |
+| Pipeline | chain, unattended, after the merge, await-mr, sequence, следи, watch my queue, await-validation, CI, pipeline, deploy, await-ci, await-job, merge, batch | protocols/pipeline.md |
 | Status | who is working, что с агентами, roster, snapshot, transcript | protocols/status.md |
 | Unblock | blocked, stuck, застрял, lost the task, restart it | protocols/unblock.md |
 | Evidence | what an agent leaves behind, folder layout, screenshots, handover, archive, review findings, second pass, feedback log, retro | protocols/reports.md |

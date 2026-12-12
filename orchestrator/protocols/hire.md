@@ -18,6 +18,12 @@ The role is a mandate, not a technology. `front` and `back` write code; `reviewe
 browser, kubectl and curl, and is held by its mandate instead. The live registry is
 `recruit --roles`; the mandates are in `~/.claude/agents/<role>.md`.
 
+When a review is split across several reviewers, one per standard document, hire a
+standard's reviewer only when the diff touches the area that standard covers: a reviewer whose
+standard the diff never reaches holds a capacity slot and returns nothing. The reviewer who
+checks the change against its task is hired every time. Which folders belong to which area
+is a project fact — its slot file or `CLAUDE.md` names it.
+
 ## Where it works
 
 ```sh

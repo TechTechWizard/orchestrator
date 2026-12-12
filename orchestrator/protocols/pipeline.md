@@ -190,6 +190,13 @@ with a result — or after the MR is merged. Reviewing a checkout that is still 
 produces findings about code that no longer exists, and every one of them costs you a round
 trip to disprove.
 
+## A change the stand does not run needs no tester there
+
+When the diff is only tests, fixtures, comments or the agents' own rules files, do not hire a
+`tester` on the stand: such a change alters nothing the stand runs, so a tester there can only
+repeat what CI has already shown. Green CI and the evidence audit (`protocols/handoff.md`)
+close it.
+
 ## Chaining on a merge
 
 ```sh
@@ -238,6 +245,26 @@ that had already happened.
   file or `CLAUDE.md` names the one that means "the change is live".
 - **Try a watcher you have not used on this project yet once on a pipeline or job that has
   already finished.** It must answer at once; if it waits, its key is wrong.
+
+## Merge in batches, deploy once
+
+Changes that passed review and CI are not merged one at a time, each waiting for its own
+deploy: the deploy time is then paid once per change instead of once per wave. A batch is
+everything ready at the moment no implementer has another change about to be ready.
+
+- **Before the batch**, the stand is healthy and no deploy is already running; wait on one
+  that is with `await-job --id`.
+- **Merge the batch one change after another.** Pipelines the later merges make redundant are
+  cancelled by the CI system's own mechanism for superseded pipelines, set up in the project.
+  Never cancel a CI job by hand: the job cancelled by hand is easily the one the next step
+  waits for.
+- **Then one deploy**, waited on with `await-job`, and the testers for every task of the batch
+  in parallel, each on its own data (the dataset rule below).
+- **A red main branch after the batch** — find the change that broke it, revert it with a
+  separate revert change, and ship the rest. One broken change does not hold back the batch.
+
+Merging is outward-facing: where it needs the lead's confirmation, ask once for the whole
+batch, naming the changes in it.
 
 ## Watching the lead's queue
 
