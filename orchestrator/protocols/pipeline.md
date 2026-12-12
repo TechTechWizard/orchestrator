@@ -190,6 +190,13 @@ with a result — or after the MR is merged. Reviewing a checkout that is still 
 produces findings about code that no longer exists, and every one of them costs you a round
 trip to disprove.
 
+## A change the stand does not run needs no tester there
+
+When the diff is only tests, fixtures, comments or the agents' own rules files, do not hire a
+`tester` on the stand: such a change alters nothing the stand runs, so a tester there can only
+repeat what CI has already shown. Green CI and the evidence audit (`protocols/handoff.md`)
+close it.
+
 ## Chaining on a merge
 
 ```sh
