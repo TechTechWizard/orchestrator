@@ -25,7 +25,7 @@ AGENTS_DIR="${AGENTS_DIR:-$HOME/.claude/agents}"
 CHECK=0
 [ "${1:-}" = "--check" ] && CHECK=1
 
-TOOLS="recruit roster fire tell await await-mr await-validation"
+TOOLS="recruit roster fire tell await await-mr await-validation await-ci await-job"
 
 if [ ! -f "$SKILL_DIR/SKILL.md" ] || [ ! -d "$SKILL_DIR/bin" ] || [ ! -d "$SKILL_DIR/agents" ]; then
     echo "install.sh: no orchestrator skill at $SKILL_DIR — install it first:" >&2
@@ -123,9 +123,9 @@ else
 fi
 
 if command -v glab >/dev/null 2>&1; then
-    note "  ok    glab — await-mr and await-validation can watch GitLab"
+    note "  ok    glab — await-mr, await-validation, await-ci and await-job can watch GitLab"
 else
-    note "  MISS  glab — only await-mr and await-validation need it (brew install glab, then glab auth login)"
+    note "  MISS  glab — only await-mr, await-validation, await-ci and await-job need it (brew install glab, then glab auth login)"
 fi
 
 if command -v jq >/dev/null 2>&1; then
