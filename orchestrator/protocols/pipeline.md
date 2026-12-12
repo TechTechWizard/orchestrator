@@ -10,19 +10,23 @@ wait` and `await-mr` cost nothing while they wait.
 ## Chaining on agent state
 
 ```sh
-await back-1                 # blocks, then says WHY it stopped, and notifies the lead
-await back-1 --timeout 540   # the same, but gives up while still working (exit 5) — re-arm
+await back-1                         # blocks, then says WHY it stopped, and notifies the lead
+await back-1 --timeout 540           # the same, but gives up while still working (exit 5) — re-arm
+await back-1 tester-1 --timeout 540  # several agents: returns on the first stop, names the rest
 ```
 
-The blocking form is the one for a run where nobody is typing — `claude -p`, a scheduled run, a
-pane hired by another orchestrator: there a background watcher dies with the turn that armed
-it, so the `await` runs in the foreground with `--timeout` under the Bash call's ten-minute
-ceiling and is re-armed on exit 5 until it returns a verdict. In an interactive session detach
-it with `run_in_background` instead. `protocols/hire.md` has the mechanism and the incident.
+The blocking form is the one for a session whose process ends with the turn — `claude -p`, a
+scheduled run, a pane hired by another orchestrator: there a background watcher dies with the
+turn that armed it, so the `await` runs in the foreground with `--timeout` under the Bash call's
+ten-minute ceiling, names every agent you have not accepted yet, and is re-armed on exit 5
+until it returns a verdict. In an interactive session — also one the lead has left for the
+night — detach it with `run_in_background` instead. `protocols/hire.md` has the mechanism and
+the incident.
 
-`await` is the one to reach for. It polls until the agent leaves `working`, reads the tail
-of the pane, and classifies the stop — because `idle` means three different things and
-treating them alike is how an agent sits unanswered for an hour:
+`await` is the only agent watcher; do not write your own (`protocols/hire.md` lists what the
+hand-written ones missed). It polls until the agent leaves `working`, reads the tail of the
+pane, and classifies the stop — because `idle` means three different things and treating them
+alike is how an agent sits unanswered for an hour:
 
 | exit | verdict | what it means |
 |---|---|---|
@@ -30,7 +34,21 @@ treating them alike is how an agent sits unanswered for an hour:
 | 3 | `ASKING` | finished and is waiting for a decision |
 | 3 | `WAITING-ON-INPUT` | text is sitting unsent in its input box, and the report has no closing status line |
 | 4 | `BLOCKED` | stopped on something it could not do |
+| 4 | `PERMISSION` | state `blocked`: a permission prompt or another dialog waits in the pane |
 | 5 | still working | `--timeout` ran out first — not a verdict, re-arm it |
+| 1 | `GONE` | the pane is gone — the agent exited or was fired |
+
+With several agents, the line of each one that stopped is printed and the most urgent code
+wins: 4, then 3, then 1, then 0.
+
+Two stops are not verdicts, and `await` waits through them. An agent that is idle while its
+own background command runs — a long test run, a measurement — shows «N shell(s) still
+running» under its input box; with no closing line it has not stopped, it will wake when the
+command ends. After `--bg-grace` seconds (default an hour, counted across re-arms) the stop is
+classified anyway, with a note, so a server left running in the background cannot hide a
+question. And a stop without a closing line is looked at twice, a settle pause apart: a
+background command that has just ended leaves the agent idle for a moment before it wakes, and
+a verdict taken in that moment answers a question nobody asked.
 
 It raises a macOS notification unless you pass `--quiet`. **Do not silence it on `ASKING`
 or `BLOCKED`** — those are exactly the states the lead needs to see, and a report nobody
@@ -51,10 +69,11 @@ read exactly like work in progress.
 
 Two rules fall out, and they are cheap:
 
-- **Poll the state, not the output.** `await <name>`, or `herdr agent get <name>` in an
-  `until` loop. Read the artifact *after* the watcher fires, never as the trigger.
-- **One watcher, one agent.** Two agents ANDed into a single wait (`until done_a && done_b`)
-  means either one stalling hides the other. That is how a finished agent goes uncollected.
+- **Poll the state, not the output.** `await <name>`, nothing else. Read the artifact *after*
+  the watcher fires, never as the trigger.
+- **Never AND agents into one wait.** `until done_a && done_b` means either one stalling hides
+  the other. That is how a finished agent goes uncollected. `await a b` is the opposite — it
+  returns on the first stop — and it is how several agents are watched from one call.
 
 The same trap wears other clothes: waiting on a log line, on an MR comment, on a file mtime.
 Before arming any watcher, ask *if this agent died right now, would my condition still fire?*
@@ -100,14 +119,9 @@ without touching the agent, and the next hire inherits them for free.
 That is the deeper reason to give every wave one `run-context.md`-style file: it is your only
 write channel to an agent whose input box has stopped accepting text.
 
-The raw primitive is still there if you need a custom condition:
-
-```sh
-herdr agent wait back-1 --until idle done blocked --timeout 3600000
-```
-
-Without `--until` it matches `idle`, `done` or `blocked`; without `--timeout` it waits
-forever. When it returns, do not hire the next stage blindly — read the outcome first, then
+There is no custom condition. `herdr agent wait` and a loop over `herdr agent get` are the
+primitives `await` is built on, and used bare they repeat every mistake above. When `await`
+returns, do not hire the next stage blindly — read the outcome first, then
 either hand off (`protocols/handoff.md`) or hire the next role (`protocols/hire.md`).
 
 ## Talking back to an agent: use `tell`, never bare `prompt`
@@ -190,6 +204,40 @@ check there when nothing seems to be happening. It sleeps in a loop, so run it d
 
 Two watchers that fire in the same window will both try to claim the same agent number —
 `protocols/constraints.md`.
+
+## Chaining on CI and a deploy
+
+```sh
+await-ci  --mr <iid> --sha <sha>                  # the MR's pipeline on that commit, then its merge status
+await-ci  --ref <branch> --sha <sha>              # the newest pipeline of the branch on that commit
+await-job --id <job-id>                           # a deploy job that is already running
+await-job --name <job> --after-job <job-id>       # the first <job> after a job that has finished
+await-job --name <job> --since <ISO 8601 time>    # the first <job> created after a moment, e.g. the merge
+```
+
+Both read GitLab through `glab api` from the checkout they run in (or `--project
+<group/repo>`), cost nothing while they wait, and take `--timeout` with the same rule as
+`await`: in a session that ends with its turn, foreground with `--timeout 540` and re-arm on
+exit 5. Exit codes: 0 success · 3 failed (`await-ci` lists the failed jobs) · 4 canceled,
+skipped or manual · 5 not finished yet · 2 the arguments were refused · 1 GitLab stopped
+answering. Do not poll GitLab with a loop of your own: each one written so far compared a short
+sha with a full one for equality, or keyed on the wrong job, and waited for hours on an event
+that had already happened.
+
+- **The sha comes from a command whose exit code you read.** A merge of the target branch into
+  a merge request's branch that stops on a conflict prints the conflicting paths, not a
+  commit; chain as `sha=$(…) || <stop and read the output>`, never hand the last line on
+  blindly. `await-ci` refuses anything that is not 7 to 40 hex characters with exit 2 — that
+  exit means the step before it failed. A short sha is fine; it is compared by prefix.
+- **The mark for "the deploy after my merge" is the last finished job or a time.** A job that
+  is still running is refused as `--after-job`, because the deploy you want may be that very
+  one and nothing newer may ever come; wait on it with `--id`. When you do not have a finished
+  job at hand, use `--since` with the merge time.
+- **Which job is the deploy is a project fact.** A job that builds an image and the job that
+  rolls it out to a stand are different jobs, often in different projects; the project's slot
+  file or `CLAUDE.md` names the one that means "the change is live".
+- **Try a watcher you have not used on this project yet once on a pipeline or job that has
+  already finished.** It must answer at once; if it waits, its key is wrong.
 
 ## Watching the lead's queue
 
