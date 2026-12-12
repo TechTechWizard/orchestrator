@@ -147,3 +147,25 @@ ADR in the project's `docs/adr/` on its `0000-template.md`, not a line in the sp
 Facts and observations are not decisions: they stay evidence. Only the lead moves an ADR to
 `accepted`.
 
+## A wave's mistakes go into the feedback log
+
+A refuted finding, an unsupported claim and a remark that keeps coming back each point at a
+fault upstream of the task — a standard that says too little, a role that invites the
+mistake, a skill, a check no linter makes. Fixed one task at a time, the same fault returns in
+the next wave. So each one becomes a line in `.orchestrator/feedback.md` in the project root,
+written by you when you learn of it:
+
+```
+<date> · <task> · what happened · whose error · where to fix it: standard, role, skill or linter
+```
+
+Three events make a line: every finding the second review pass refuted, every `UNSUPPORTED`
+claim of an evidence audit (`protocols/handoff.md`), and every review remark the moment it
+comes up in a second task.
+
+After a wave, a retro reads the log — you, or a `researcher` hired for it — groups the lines
+by where the fix belongs and proposes one fix per group, written out: the line for the
+standard, the change to the role or the skill, the linter rule. The lead accepts or rejects
+each. An accepted line is struck through with a link to the change that made the fix; a
+rejected one stays, marked rejected with the reason, so the next retro does not propose it
+again.
