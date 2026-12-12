@@ -61,6 +61,26 @@ of output nobody produced. It costs one command and it is the difference between
 result and accepting a story. Cheaper still, now that the evidence is the deliverable: open the
 folder. A verdict whose evidence file is not there is not a verdict.
 
+## An evidence audit before the task closes
+
+The implementer's report, the tester's PASS and your own cross-check each read the work from
+the side that did it or ran it. Before a task closes, a fresh `researcher` reads the task's
+evidence folder and the implementer's report against each other and against the task: for
+every claim about the result — an acceptance criterion met, a scenario passed, a change made
+on the shared stand — is there a file with the command output that shows it? It writes
+`00-audit.md` into the same folder, one line per claim:
+
+```
+OK           criterion 2: an archived item has no edit button → 04-archived-no-edit-button.png
+UNSUPPORTED  criterion 5: the limit holds at both ends → only the lower end is in 06-limit-request.txt
+```
+
+A task closes only when the audit has no `UNSUPPORTED` line. Otherwise it goes back to the
+implementer with those lines as the task (`protocols/unblock.md` for re-explain or re-hire),
+and the audit runs again on the new evidence. The audit stays when a tester has passed the
+task: a tester's PASS covers the scenarios the tester ran, and the audit is what notices a
+criterion nobody ran.
+
 ## Returning a task that failed acceptance
 
 A verdict nobody acts on is wasted work, and a comment nobody is assigned to is a verdict
@@ -98,7 +118,8 @@ one.
 
 The mirror of the section above, and it needs its own steps because the mechanics are not
 symmetric. The lead authorises the close — never move a status on your own initiative — and
-once they have, three things happen per task, in this order.
+once they have and the evidence audit above is clean, three things happen per task, in this
+order.
 
 **1. Establish the target status from the board, not from the word «закрой».** A list can
 run `draft → to do → in progress → validation → complete → Closed` with both `complete` and

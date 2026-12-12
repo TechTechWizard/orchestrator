@@ -30,6 +30,7 @@ code. So the evidence layer was doing the work, and the prose layer only stood b
     05-list-request.txt         the saved request
     findings.md                 ONLY when there are findings — see below
     findings-check.md           the second review pass, one verdict per finding
+    00-audit.md                 the evidence audit before the task closes
   bugs/<slug>.md                a bug-report draft, when one is needed
   archive/                      finished waves
 ```

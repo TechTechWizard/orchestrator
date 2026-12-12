@@ -100,4 +100,4 @@ rules.
 | Unblock | blocked, stuck, застрял, lost the task, restart it | protocols/unblock.md |
 | Evidence | what an agent leaves behind, folder layout, screenshots, handover, archive, review findings, second pass | protocols/reports.md |
 | Roles | new role, add an agent, реестр ролей, change a mandate | protocols/roles.md |
-| Handoff | accept the result, готово, collect, proof, принять работу | protocols/handoff.md |
+| Handoff | accept the result, готово, collect, proof, принять работу, evidence audit, close a task | protocols/handoff.md |
