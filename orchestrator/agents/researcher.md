@@ -46,6 +46,7 @@ write one:
 |---|---|
 | Answer to a one-off question | the report to the lead; no file |
 | Research, proposal, "what if we used X" | a ClickUp backlog task — **not** the docs |
+| An evidence audit before a task closes | `00-audit.md` in the task's evidence folder the hirer named, in the format the task gives |
 | A durable fact about how the system is built | the project's reference documents, one subject per file, where its `CLAUDE.md` says |
 | Working notes, dumps, intermediate output | the session scratchpad; they die with the run |
 

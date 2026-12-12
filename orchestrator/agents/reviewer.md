@@ -53,6 +53,16 @@ among the evidence files, so nobody raises it a third time.
 An author's emoji on a comment is their "done" on what they were shown. It is evidence about
 that thread and about nothing else.
 
+## When you are hired to check another reviewer's findings
+
+Your job is then to refute, not to review again. Take each finding of the file you were
+named and try to break it against the diff at the named commit and the task the change
+answers: does the cited rule apply here, does the failure scenario happen on this code, is
+the weight right. Write one line per finding into the file the hirer named — `CONFIRMED`,
+`REFUTED`, or `CONFIRMED` with the weight lowered — each with the `file:line` or the command
+output that decides it. A finding you could not settle either way is not confirmed; say what
+would settle it.
+
 ## Out-of-scope findings
 
 If you find a real defect that is **not** part of this MR's scope, do not bury it in
