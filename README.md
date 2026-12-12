@@ -2,7 +2,7 @@
 
 The teamlead set on top of the developer set: drive several Claude Code agents from
 [herdr](https://herdr.dev) panes, one role per pane, from one orchestrating session.
-Three things live here — the `orchestrator` skill, five roles, seven shell tools —
+Three things live here — the `orchestrator` skill, five roles, nine shell tools —
 and all three ship inside the skill directory. `npx skills` installs them; a script that
 comes with them links the roles and the tools to where Claude Code and your shell look.
 
@@ -20,7 +20,7 @@ native Claude Code agent definitions. Each names the skill that is its craft
 `install.sh` links them into `~/.claude/agents/`, where both `recruit` and Claude Code
 read them.
 
-**Seven tools** in `orchestrator/bin/`, six of them wrappers over herdr:
+**Nine tools** in `orchestrator/bin/`, six of them wrappers over herdr:
 
 | Tool | What it does | Needs |
 |---|---|---|
@@ -28,12 +28,16 @@ read them.
 | `roster` | Show who is hired and what each one is doing | herdr |
 | `fire` | Dismiss an agent and close its pane | herdr |
 | `tell` | Send text to an agent — safer than `herdr agent prompt`, which can paste without submitting and lose the message | herdr |
-| `await` | Wait for an agent and tell apart the three states herdr shows identically: finished, asked a question, drifted | herdr |
+| `await` | Wait for one or several agents and tell apart the states herdr shows identically: finished, asked a question, drifted, stopped on a permission prompt | herdr |
 | `await-mr` | The same wait, tied to a merge request appearing | herdr, glab |
 | `await-validation` | Wait until an issue in validation or a merge request is assigned to you, and say which | glab, jq |
+| `await-ci` | Wait for the GitLab pipeline of one commit in a merge request or a branch, and say how it ended | glab |
+| `await-job` | Wait for a GitLab job — a deploy, a rollout — by id, after a finished job or after a moment | glab |
 
-All but `await-validation` do nothing without herdr installed and its server running;
-`await-validation` only reads GitLab, and the hiring it leads to goes through herdr.
+All but `await-validation`, `await-ci` and `await-job` do nothing without herdr installed and
+its server running; those three only read GitLab, and the hiring they lead to goes through herdr.
+The watchers' offline tests replay past stalls on saved pane texts and GitLab answers:
+`sh tests/run.sh`.
 
 ## Before you install
 
@@ -43,7 +47,8 @@ Three things a developer does not need and a teamlead does:
   its absence as a stop, not a warning. Its server has to be started from a real terminal,
   never from a shell Claude Code spawned — the skill explains why in its first constraint.
 - **glab**, authenticated against your GitLab (`brew install glab`, then `glab auth login`).
-  Only `await-mr`, `await-validation` and the merge-request parts of the roles need it.
+  Only `await-mr`, `await-validation`, `await-ci`, `await-job` and the merge-request parts of
+  the roles need it.
 - **jq** (`brew install jq`), for `await-validation` only.
 - **The developer set**: the ClickUp CLI from
   [claude-work-tools](https://github.com/TechTechWizard/claude-work-tools) and the six

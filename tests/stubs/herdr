@@ -1,0 +1,63 @@
+#!/bin/sh
+# Stub herdr for the offline tests. It plays back $HERDR_FIXTURE/<agent>.states, one line per
+# `agent get`: "<state> <pane file or ->". Each `agent get` answers with the next line and stays
+# on the last one; `agent read` prints the pane of the line `agent get` answered with last,
+# honouring --lines. A state of "gone" makes `agent get` fail, as herdr does for a closed pane.
+# Counters live in $STUB_STATE, which the test runner makes fresh for every case.
+set -eu
+dir="${HERDR_FIXTURE:?}"
+state="${STUB_STATE:?}"
+
+line_of() { grep -v '^#' "$dir/$1.states" | grep . | sed -n "${2}p"; }
+total_of() { grep -v '^#' "$dir/$1.states" | grep -c .; }
+
+advance() {  # $1 agent; prints the new index
+    i=$(cat "$state/$1.i" 2>/dev/null || echo 0)
+    i=$((i + 1))
+    [ "$i" -le "$(total_of "$1")" ] || i=$(total_of "$1")
+    echo "$i" > "$state/$1.i"
+    echo "$i"
+}
+
+case "${1:-} ${2:-}" in
+    "agent get")
+        n="$3"
+        [ -f "$dir/$n.states" ] || { echo '{"error":{"code":"agent_not_found"}}'; exit 1; }
+        i=$(advance "$n")
+        line=$(line_of "$n" "$i")
+        st=${line%% *}
+        [ "$st" != gone ] || { echo '{"error":{"code":"agent_not_found"}}'; exit 1; }
+        seq=$(grep -v '^#' "$dir/$n.states" | grep . | head -n "$i" | awk '$1 != prev { c++ } { prev = $1 } END { print c }')
+        printf '{"id":"stub","result":{"agent":{"agent_status":"%s","state_change_seq":%s}}}\n' "$st" "$seq"
+        ;;
+    "agent read")
+        n="$3"; shift 3
+        lines=1000
+        while [ $# -gt 0 ]; do
+            case "$1" in --lines) lines="$2"; shift 2 ;; *) shift ;; esac
+        done
+        i=$(cat "$state/$n.i" 2>/dev/null || echo 1)
+        line=$(line_of "$n" "$i")
+        pane=${line#* }
+        [ "$pane" != "-" ] && [ "$pane" != "$line" ] || exit 0
+        tail -n "$lines" "$dir/../../panes/$pane"
+        ;;
+    "agent wait")
+        # Only the old hand-written watchers replayed against these fixtures call this:
+        # advance until the state is one of --until, fail at the end of the script.
+        n="$3"; shift 3
+        until_states=""
+        while [ $# -gt 0 ]; do
+            case "$1" in --until) shift; while [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; do until_states="$until_states $1"; shift; done ;; *) shift ;; esac
+        done
+        while :; do
+            before=$(cat "$state/$n.i" 2>/dev/null || echo 0)
+            i=$(advance "$n")
+            st=$(line_of "$n" "$i"); st=${st%% *}
+            case " $until_states " in *" $st "*) exit 0 ;; esac
+            [ "$i" != "$before" ] || exit 1
+        done
+        ;;
+    "notification show") exit 0 ;;
+    *) echo "herdr stub: not supported: $*" >&2; exit 1 ;;
+esac

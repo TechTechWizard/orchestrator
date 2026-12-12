@@ -1,0 +1,38 @@
+[
+ {
+  "id": 5012,
+  "name": "deploy:development",
+  "status": "running",
+  "ref": "main",
+  "created_at": "2026-01-10T21:05:00.000Z",
+  "finished_at": null,
+  "commit": {
+   "id": "1958d8a3c4e5f60718293a4b5c6d7e8f90a1b2c3"
+  },
+  "web_url": "https://gitlab.example.com/group/app/-/jobs/5012"
+ },
+ {
+  "id": 5011,
+  "name": "build",
+  "status": "success",
+  "ref": "main",
+  "created_at": "2026-01-10T21:01:00.000Z",
+  "finished_at": "2026-01-10T21:04:00.000Z",
+  "commit": {
+   "id": "1958d8a3c4e5f60718293a4b5c6d7e8f90a1b2c3"
+  },
+  "web_url": "https://gitlab.example.com/group/app/-/jobs/5011"
+ },
+ {
+  "id": 5004,
+  "name": "deploy:development",
+  "status": "success",
+  "ref": "main",
+  "created_at": "2026-01-10T19:00:00.000Z",
+  "finished_at": "2026-01-10T19:31:00.000Z",
+  "commit": {
+   "id": "77aa01b2c3d4e5f60718293a4b5c6d7e8f90a1b2"
+  },
+  "web_url": "https://gitlab.example.com/group/app/-/jobs/5004"
+ }
+]

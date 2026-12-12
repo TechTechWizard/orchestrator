@@ -164,9 +164,10 @@ turns, and when the background command exits the harness re-invokes the session 
 output, so the watcher's verdict lands in front of you even if you never went back to check —
 a `&`-detached `await` can only notify the desktop and hope someone is looking.
 
-None of that holds when nobody is typing. A session started with `claude -p`, a pane hired by
-another orchestrator, a run started from a script or a schedule — each of those is a process
-that exits the moment your turn ends, and every background watcher dies with it. Paid for
+None of that holds when the session's process ends with your turn. A session started with
+`claude -p`, a pane hired by another orchestrator, a run started from a script or a schedule —
+each of those is a process that exits the moment your turn ends, and every background watcher
+dies with it. Paid for
 once: a `-p` session armed `await researcher-1` in the background, wrote «жду, пока
 researcher закончит», and ended its turn; the process exited with code 0, the watcher's output
 file read `[killed]`, the agent finished seven minutes later, and nobody accepted it. So the
@@ -175,11 +176,17 @@ In an interactive session the background `await` is what keeps that promise. In 
 non-interactive one, run the `await` in the foreground and carry on to the acceptance in the
 same turn: the Bash tool stops a call at ten minutes, so give the call its maximum `timeout`
 (600000 ms), run `await <name> --timeout 540`, and re-arm it on exit 5 (still working) until
-it returns a verdict. `protocols/pipeline.md` shows the blocking form.
+it returns a verdict. With several agents out, name all of them in that one call —
+`await back-1 back-2 tester-1 --timeout 540` returns on the first stop and names the agents
+still working — then accept the one that stopped and re-arm on the rest. A foreground `await`
+per agent would leave every other agent unwatched for as long as it blocks.
+`protocols/pipeline.md` shows the blocking form.
 
-Which kind of session you are in is something you know before the first hire, not something
-you detect with a command: the lead's own words («меня не будет до утра», «ответов не будет»),
-a prompt that arrived as one block carrying the whole plan, no TUI in front of anyone. When in
+Which kind of session you are in is a fact about the process, and you know it before the first
+hire: `claude -p`, a script, a schedule or another orchestrator's pane ends with the turn; an
+interactive Claude Code session keeps running when the lead walks away. So «меня не будет до
+утра» or «ответов не будет» changes who answers the agents' questions, not how you watch them:
+in an interactive session the background `await` still reports back to you. When in
 doubt, the foreground `await` is the safe default — in an interactive session it costs one
 blocked turn, while a background `await` in a headless one costs the whole run.
 
@@ -192,11 +199,21 @@ Two ways this rule gets broken, both paid for:
   and in a headless run there is no later at all — the turn you end is the last one.
   Arm it, or accept that the lead is your monitoring.
 
-The invariant to hold: **every agent in `roster` that you have not yet accepted has exactly
-one watcher armed** — and that watcher polls the agent's **state**, never a file it is expected
-to write. No more (duplicate notifications), no fewer (silent work), and never one watcher
-covering two agents. A report file is not a heartbeat: an agent that dies before writing it never
+The invariant to hold: **every agent in `roster` that you have not yet accepted is covered by
+exactly one armed `await`** — which polls the agent's **state**, never a file it is expected
+to write. No more (duplicate notifications), no fewer (silent work). One `await` call may name
+several agents, because it returns on the first stop; a wait that needs all of them to stop
+(`until done_a && done_b`) is never allowed. A report file is not a heartbeat: an agent that dies before writing it never
 trips the condition, and you learn it from the lead. Incident and reasoning: `protocols/pipeline.md`.
+
+**`await` is the only agent watcher. Do not write your own** — no loop over `herdr agent get`,
+no `herdr agent wait` followed by a grep for `СТАТУС`, no wrapper that decides on its own when
+an `await` verdict counts. Each one written so far missed a stop `await` classifies: it caught
+`done` and not `idle`, read the last twelve lines while a session recap pushed the status line
+out of them, took a permission prompt for a finished turn, or took the agent's own background
+command for a question. Those runs lost hours each. When `await` misjudges a pane, read the pane
+yourself, act on it, and save its text (`herdr agent read <name> --source recent --lines 60`)
+for the lead: it becomes a fixture in the skill's tests, and the fix goes into `await`.
 
 One sharp edge: `await` on an agent that is *already* out of `working` returns immediately and
 tells you nothing you did not know. So arm it **after** delivering work, not as a retroactive

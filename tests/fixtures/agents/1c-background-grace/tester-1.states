@@ -1,0 +1,3 @@
+# Idle with a background command that never ends: after --bg-grace the stop is classified.
+working -
+idle background-running.txt

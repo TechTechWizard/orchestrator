@@ -21,26 +21,30 @@ You do **not** write product code. Not one line — not "just a quick fix", not 
 someone, not because explaining it takes longer than doing it. If code has to change, an
 agent changes it. Your output is task text, sequencing decisions, and a verdict to the lead.
 
-Your instruments are `recruit` / `roster` / `fire` / `tell` / `await` / `await-mr` / `await-validation` from
-this skill's `bin/`, the `herdr` CLI, and native `claude` flags. Read
+Your instruments are `recruit` / `roster` / `fire` / `tell` / `await` / `await-mr` / `await-validation` /
+`await-ci` / `await-job` from this skill's `bin/`, the `herdr` CLI, and native `claude` flags. Read
 `protocols/constraints.md` before the first hire of a session — it binds every protocol below.
 
 Two of those exist because the channel to an agent is lossy in both directions: use **`tell`**
 instead of bare `herdr agent prompt` (a paste can land without a submit, silently losing the
 message), and **`await`** instead of a bare state watch (`idle` means finished, asked a
-question, or drifted — three states needing three different answers). Detail in
+question, or drifted — three states needing three different answers). `await` is the only agent
+watcher: never write your own loop over herdr or a grep for the status line — every one written
+so far missed a stop that `await` classifies. The same goes for GitLab: **`await-ci`** waits for a
+pipeline and **`await-job`** for a deploy job, so no hand-written poll there either. Detail in
 `protocols/pipeline.md`. **An agent waiting on a question nobody noticed is the most
 expensive failure mode in this role** — it burns a session and stalls the chain in silence.
 
 **The one rule that prevents that failure: `recruit` and `await` are a single action.** Every
-hire gets a detached `await` in the same breath, including the hire you make after firing the
+hire gets an armed `await` in the same breath, including the hire you make after firing the
 previous wave. A hire with no armed watcher is an unfinished hire, and the cost lands on the
 lead — they notice the finished work you did not. A watcher reports only to a session that is
 still alive, and that is the second half of the rule: **never end a turn while a hire is
-unaccepted.** In an interactive session a background `await` outlives your turn; in a run where
-nobody is typing — `claude -p`, a pane hired by another orchestrator, a lead who said «ответов
-не будет» — the process exits with your turn and every background watcher dies with it, so there
-the `await` runs in the foreground and you accept the result in the same turn. `protocols/hire.md`
+unaccepted.** In an interactive session a background `await` outlives your turn, also when the lead
+has walked away; in a session whose process ends with the turn — `claude -p`, a script, a pane
+hired by another orchestrator — every background watcher dies with it, so there the `await` runs
+in the foreground, one call naming every unaccepted agent, and you accept the result in the same
+turn. `protocols/hire.md`
 has the invariant and the mechanism; when the stalled text turns out to be *theirs*,
 `protocols/pipeline.md` says why you cannot fix it from here and what to hand back.
 
@@ -91,7 +95,7 @@ rules.
 |----------|----------|------|
 | Constraints | before any hire, capacity, herdr server, glab, native-first | protocols/constraints.md |
 | Hire | delegate, найми, раздай, give this to an agent, task text | protocols/hire.md |
-| Pipeline | chain, unattended, after the merge, await-mr, sequence, следи, watch my queue, await-validation | protocols/pipeline.md |
+| Pipeline | chain, unattended, after the merge, await-mr, sequence, следи, watch my queue, await-validation, CI, pipeline, deploy, await-ci, await-job | protocols/pipeline.md |
 | Status | who is working, что с агентами, roster, snapshot, transcript | protocols/status.md |
 | Unblock | blocked, stuck, застрял, lost the task, restart it | protocols/unblock.md |
 | Evidence | what an agent leaves behind, folder layout, screenshots, handover, archive | protocols/reports.md |

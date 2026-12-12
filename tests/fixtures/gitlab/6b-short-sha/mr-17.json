@@ -1,0 +1,12 @@
+{
+ "iid": 17,
+ "sha": "1958d8a3c4e5f60718293a4b5c6d7e8f90a1b2c3",
+ "detailed_merge_status": "mergeable",
+ "web_url": "https://gitlab.example.com/group/app/-/merge_requests/17",
+ "head_pipeline": {
+  "id": 4101,
+  "sha": "1958d8a3c4e5f60718293a4b5c6d7e8f90a1b2c3",
+  "status": "success",
+  "web_url": "https://gitlab.example.com/group/app/-/pipelines/4101"
+ }
+}

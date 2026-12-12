@@ -1,0 +1,13 @@
+⏺ Bash(php artisan test --parallel > /tmp/full-run.log 2>&1)
+  ⎿  Running in the background (↓ to manage)
+
+⏺ The full test run takes about twenty minutes, so it runs in the background. Жду его
+  окончания, потом сверю результат с критериями и допишу отчёт.
+
+✻ Worked for 3m 12s
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  Opus | ~/work/api | feature-branch | (+12,-3)
+  ⏵⏵ auto mode on (shift+tab to cycle) · 1 shell still running

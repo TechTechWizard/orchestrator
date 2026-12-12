@@ -1,0 +1,4 @@
+# The recap and the status bar push the closing line out of the last twelve lines.
+working -
+working -
+done status-under-recap.txt

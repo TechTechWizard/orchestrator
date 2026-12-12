@@ -1,0 +1,16 @@
+[
+ {
+  "id": 4101,
+  "sha": "1958d8a3c4e5f60718293a4b5c6d7e8f90a1b2c3",
+  "ref": "feature/x",
+  "status": "success",
+  "web_url": "https://gitlab.example.com/group/app/-/pipelines/4101"
+ },
+ {
+  "id": 4090,
+  "sha": "77aa01b2c3d4e5f60718293a4b5c6d7e8f90a1b2",
+  "ref": "feature/x",
+  "status": "failed",
+  "web_url": "https://gitlab.example.com/group/app/-/pipelines/4090"
+ }
+]

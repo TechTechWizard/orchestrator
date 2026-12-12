@@ -1,0 +1,3 @@
+# <regex>	<file> [<file> ...] — see tests/stubs/glab
+^api projects/:id/merge_requests/20$	mr-checking.json mr-checking.json mr-mergeable.json
+^api projects/:id/merge_requests/20/pipelines	pipelines.json

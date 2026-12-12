@@ -1,0 +1,9 @@
+# Idle while its own test run goes on in the background, then wakes and finishes.
+working -
+working -
+idle background-running.txt
+idle background-running.txt
+idle background-running.txt
+working -
+working -
+done finished-status.txt

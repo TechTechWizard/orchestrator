@@ -1,0 +1,27 @@
+#!/bin/sh
+# Stub glab for the offline tests. $GLAB_FIXTURE/routes holds lines
+#   <extended regular expression><TAB><file> [<file> ...]
+# matched against the whole command line ("api projects/:id/jobs/12"). Every call that matches
+# a route prints the route's next file and stays on the last one; a file named FAIL makes the
+# call fail, as glab does on a 404 or a dead connection. Counters live in $STUB_STATE.
+set -eu
+dir="${GLAB_FIXTURE:?}"
+state="${STUB_STATE:?}"
+key="$*"
+tab=$(printf '\t')
+while IFS="$tab" read -r re files; do
+    case "$re" in '' | '#'*) continue ;; esac
+    printf '%s' "$key" | grep -Eq -- "$re" || continue
+    h=$(printf '%s' "$re" | cksum | cut -d' ' -f1)
+    i=$(cat "$state/glab.$h" 2>/dev/null || echo 0)
+    set -- $files
+    i=$((i + 1))
+    [ "$i" -le $# ] || i=$#
+    echo "$i" > "$state/glab.$h"
+    eval "f=\${$i}"
+    [ "$f" != FAIL ] || { echo "glab stub: $key failed" >&2; exit 1; }
+    cat "$dir/$f"
+    exit 0
+done < "$dir/routes"
+echo "glab stub: no route for: $key" >&2
+exit 1

@@ -61,7 +61,7 @@ that is not permission to point it at a moving one (`protocols/pipeline.md`).
 Default ceiling: **6–9 concurrent sessions** on the paid tier; the lead's slot file
 overrides it. Count what is already running before you add — `roster` for herdr panes,
 `claude agents --json` for everything else on the machine (`protocols/status.md`). Over the
-ceiling, serialise with `herdr agent wait` or `await-mr` instead of hiring in parallel.
+ceiling, serialise with `await` or `await-mr` instead of hiring in parallel.
 
 The ceiling protects against a real thing: an account's session limit hit in the middle of
 a review, which kills the review and everything queued behind it. §7 explains why a

@@ -1,7 +1,7 @@
 #!/bin/sh
 # await — wait until an agent stops working, then say WHY it stopped.
 #
-#   await <agent-name> [--quiet] [--timeout <seconds>]
+#   await <agent-name> [<agent-name> ...] [--quiet] [--timeout <seconds>] [--bg-grace <seconds>]
 #   await -h | --help
 #
 # Why this exists: a bare state watch tells you the agent left `working`, and
@@ -9,6 +9,8 @@
 # question and is waiting, or drifted and stopped — and treating them alike is
 # how an agent sits unanswered for an hour. This reads the tail of the pane and
 # classifies, so the notification says what is needed, not just "stopped".
+# It is the only agent watcher the protocols allow: a hand-written loop over
+# `herdr agent get` or a grep for the status line misses the cases below.
 #
 # When the report ends with the closing line hire.md requires (СТАТУС: ГОТОВО, ЖДУ
 # РЕШЕНИЯ or БЛОКЕР) and the agent is done or idle, that line decides the verdict. Text
@@ -16,16 +18,39 @@
 # an autosuggestion there that reads exactly like typed text. Without a closing line,
 # text in the box still means WAITING-ON-INPUT.
 #
+# A pane in state `blocked` has a permission prompt or another dialog in front of the
+# agent: the verdict is PERMISSION, whatever the transcript above it says.
+#
+# Two stops are not verdicts and are waited through:
+#   - the agent is idle while its own background command runs (the status bar under the
+#     input box says "N shell(s) still running") and its report has no closing line. It
+#     wakes up when the command ends. After --bg-grace seconds of that (default 3600,
+#     counted across re-arms) the stop is classified anyway, with a note, so a background
+#     server left running cannot hide a question forever;
+#   - any other stop without a closing line is checked again after a settle pause: a
+#     background command that has just ended leaves the agent idle for a moment before it
+#     wakes, and a verdict taken in that moment is wrong. If the state moved, it waits on.
+#
+# Several names: one call watches all of them and returns as soon as any one stops, with
+# one line per agent that has stopped and a last line naming those still working. That is
+# how a session that ends with its turn keeps several agents watched from one foreground
+# call. Re-arm with the names still working; leave out the ones you have accepted.
+#
 # It also raises a macOS notification, because a report nobody sees is the same
 # as no report. --quiet skips that.
 #
-# --timeout <seconds> gives up while the agent is still working: exit 5 and a line
+# --timeout <seconds> gives up while the agents are still working: exit 5 and a line
 # saying so, instead of a verdict. It exists for a watcher run in the foreground of
 # a Claude Code Bash call, whose own ceiling is ten minutes — without it the harness
 # kills the watcher mid-wait and the agent's stop goes unclassified. Re-arm on exit 5.
+# Without it the watch gives up after twelve hours, the same way.
 #
-# Exit codes: 0 DONE · 3 ASKING or WAITING-ON-INPUT · 4 BLOCKED · 5 still working
-# after --timeout · 1 anything else.
+# Exit codes: 0 DONE · 3 ASKING or WAITING-ON-INPUT · 4 BLOCKED or PERMISSION · 5 still
+# working after --timeout · 1 anything else (the pane is gone, unreadable). When several
+# agents stop in the same poll, the most urgent code wins: 4, then 3, then 1, then 0.
+#
+# AWAIT_POLL and AWAIT_SETTLE (seconds, default 10 and 45) and AWAIT_STATE_DIR exist for
+# the offline tests in the repository's tests/ directory.
 
 set -eu
 
@@ -33,64 +58,52 @@ set -eu
 # quoting a flag, so the header has to be reachable as help and not only as a comment.
 usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
 
-name=""
+names=""
 quiet=""
 timeout=""
+grace=3600
 while [ $# -gt 0 ]; do
     case "$1" in
         -h | --help) usage; exit 0 ;;
-        --quiet)   quiet="--quiet"; shift ;;
-        --timeout) timeout="${2:-}"; [ -n "$timeout" ] || { echo "await: --timeout needs a number of seconds" >&2; exit 1; }; shift 2 ;;
-        -*)        echo "await: unknown option $1 (see: await --help)" >&2; exit 1 ;;
-        *)         [ -z "$name" ] || { echo "await: unexpected argument $1" >&2; exit 1; }; name="$1"; shift ;;
+        --quiet)    quiet="--quiet"; shift ;;
+        --timeout)  timeout="${2:-}"; [ -n "$timeout" ] || { echo "await: --timeout needs a number of seconds" >&2; exit 1; }; shift 2 ;;
+        --bg-grace) grace="${2:-}"; [ -n "$grace" ] || { echo "await: --bg-grace needs a number of seconds" >&2; exit 1; }; shift 2 ;;
+        -*)         echo "await: unknown option $1 (see: await --help)" >&2; exit 1 ;;
+        *)          case " $names " in *" $1 "*) ;; *) names="$names $1" ;; esac; shift ;;
     esac
 done
-[ -n "$name" ] || { echo "usage: await <agent-name> [--quiet] [--timeout <seconds>]   (see: roster)" >&2; exit 1; }
+[ -n "$names" ] || { echo "usage: await <agent-name> [<agent-name> ...] [--quiet] [--timeout <seconds>]   (see: roster)" >&2; exit 1; }
 command -v herdr >/dev/null 2>&1 || { echo "await: herdr not on PATH" >&2; exit 1; }
 
+poll="${AWAIT_POLL:-10}"
+settle="${AWAIT_SETTLE:-45}"
+statedir="${AWAIT_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/await}"
+mkdir -p "$statedir"
+
+# Prints "<agent_status> <state_change_seq>", or "missing -" when the agent is gone.
 status_of() {
-    herdr agent get "$name" 2>/dev/null | python3 -c '
+    herdr agent get "$1" 2>/dev/null | python3 -c '
 import json, sys
 try:
-    print(json.load(sys.stdin)["result"]["agent"]["agent_status"])
+    a = json.load(sys.stdin)["result"]["agent"]
+    print(a["agent_status"], a.get("state_change_seq", "-"))
 except Exception:
-    print("missing")
-' 2>/dev/null || echo "missing"
+    print("missing -")
+' 2>/dev/null || echo "missing -"
 }
 
-herdr agent get "$name" >/dev/null 2>&1 || { echo "await: no agent named $name" >&2; exit 1; }
-
-# Poll rather than `herdr agent wait`, so a vanished pane ends the watch too.
-# Without --timeout the ceiling is 12h (4320 polls of 10s).
-if [ -n "$timeout" ]; then
-    polls=$(( timeout / 10 ))
-    [ "$polls" -lt 1 ] && polls=1
-else
-    polls=4320
-fi
-i=0
-while [ "$i" -lt "$polls" ]; do
-    st=$(status_of)
-    case "$st" in
-        working) sleep 10 ;;
-        *) break ;;
-    esac
-    i=$((i + 1))
+for name in $names; do
+    herdr agent get "$name" >/dev/null 2>&1 || { echo "await: no agent named $name" >&2; exit 1; }
 done
 
-st=$(status_of)
-if [ "$st" = "working" ] && [ -n "$timeout" ]; then
-    echo "$name still working after ${timeout}s — re-arm: await $name --timeout $timeout"
-    exit 5
-fi
-
-# The classifier lives in a variable so that an offline test can pull it out from between
-# the two marker lines and feed it saved pane texts; keep the markers where they are.
+# The classifier lives in a variable so that it can be read on its own; the offline tests
+# drive the whole script through a stub herdr instead. Keep the markers where they are.
 # classifier-begin
 classify='
 import re, sys
 
 state = sys.argv[1] if len(sys.argv) > 1 else ""
+ignore_background = len(sys.argv) > 2 and sys.argv[2] == "ignore-background"
 lines = sys.stdin.read().splitlines()
 
 # `[^\S\n]` and not `\s`, or the whitespace class eats the newline and a pattern
@@ -100,6 +113,29 @@ PROMPT = re.compile(r"^[^\S\n]*❯")
 FOOTER = re.compile(r"^[^\S\n]*[✻✽✶✳✢]")
 RECAP = re.compile(r"^[^\S\n]*※[^\S\n]*recap:")
 STATUS = re.compile(r"^[^\S\n]*(?:⏺[^\S\n]*)?СТАТУС:[^\S\n]*(ГОТОВО|ЖДУ РЕШЕНИЯ|БЛОКЕР)")
+# A hint Claude Code right-aligns above the input box ("new task? /clear to save …").
+# Agent text is indented by two spaces at most, so a deep indent is never the report.
+HINT = re.compile(r"^[^\S\n]{20,}\S")
+# The status bar under the input box while the agent has background commands running.
+BACKGROUND = re.compile(r"\b(\d+) (?:shells?|monitors?)(?:, \d+ [a-z]+)* still running")
+DIALOG = re.compile(r"Do you want to|❯[^\S\n]*1\.[^\S\n]*Yes")
+
+# A pane in state blocked waits on a permission prompt or another dialog, and the text
+# above it is whatever the agent wrote before: it says nothing about why it stopped.
+if state == "blocked":
+    question = ""
+    for i in range(len(lines) - 1, -1, -1):
+        if "Do you want to" in lines[i]:
+            question = lines[i].strip()
+            for j in range(i - 1, max(i - 8, -1), -1):
+                t = lines[j].strip()
+                if t and not RULE.match(lines[j]) and not t.startswith("Do you"):
+                    question = t + " — " + question
+                    break
+            break
+    what = "a permission prompt" if question or any(DIALOG.search(x) for x in lines) else "a dialog"
+    print("PERMISSION|state blocked: " + what + " is waiting for an answer in the pane" + (" (" + question + ")" if question else ""))
+    raise SystemExit
 
 # The input box is the last line starting with the prompt glyph that sits right under a
 # horizontal rule. A line starting with the glyph anywhere else is an earlier message in
@@ -117,7 +153,7 @@ if box is None:
             break
 
 if box is None:
-    report, box_text = lines, ""
+    report, box_text, below = lines, "", lines
 else:
     body = [lines[box].split("❯", 1)[1]]
     for line in lines[box + 1:]:
@@ -126,6 +162,7 @@ else:
         body.append(line)
     box_text = " ".join(x.strip() for x in body).strip()
     report = lines[:box - 1] if framed else lines[:box]
+    below = lines[box:]
 pasted = "[pasted text" in (box_text if framed else "\n".join(lines)).lower()
 
 # Claude Code prints a session recap under a finished turn ("※ recap: …", wrapped onto
@@ -141,11 +178,12 @@ for line in report:
         kept.append(line)
 report = kept
 
-# The closing line hire.md demands: the last line of the report that is not blank and not
-# the turn footer Claude Code prints under it (the "✻ Crunched for 2m 32s" line).
+# The closing line hire.md demands: the last line of the report that is not blank, not
+# the turn footer Claude Code prints under it (the "✻ Crunched for 2m 32s" line) and not
+# a right-aligned hint.
 closing = None
 for line in reversed(report):
-    if not line.strip() or FOOTER.match(line):
+    if not line.strip() or FOOTER.match(line) or HINT.match(line):
         continue
     closing = STATUS.match(line) and line.strip().lstrip("⏺").strip()
     break
@@ -162,6 +200,13 @@ if state in ("done", "idle") and closing:
     if box_text or pasted:
         why += " · text in input box, may be an autosuggestion — read the pane"
     print(kind + "|" + why)
+    raise SystemExit
+
+# No closing line and a background command of its own still running: the agent has not
+# stopped, it is waiting for that command and will wake when it ends. Not a verdict.
+bg = next((m for m in (BACKGROUND.search(x) for x in below) if m), None)
+if bg and not ignore_background:
+    print("BACKGROUND|idle while its own background command runs (" + bg.group(0) + ")")
     raise SystemExit
 
 # No closing line: text in the box is taken as unsent input, which is what it is after a
@@ -190,21 +235,117 @@ else:
 '
 # classifier-end
 
-verdict=$(herdr agent read "$name" --source recent --lines 60 2>/dev/null | python3 -c "$classify" "$st" 2>/dev/null || echo "UNKNOWN|could not read the pane")
+classify_pane() {  # $1 name, $2 state, $3 optional "ignore-background"
+    herdr agent read "$1" --source recent --lines 60 2>/dev/null \
+        | python3 -c "$classify" "$2" ${3:-} 2>/dev/null || echo "UNKNOWN|could not read the pane"
+}
 
-kind=${verdict%%|*}
-why=${verdict#*|}
+# When this stop of the agent (keyed by its state_change_seq) was first seen idle with a
+# background command; kept in a file so that the grace survives a re-arm.
+bg_first_seen() {  # $1 name, $2 seq
+    f="$statedir/$1.background"
+    if [ -f "$f" ] && [ "$(cut -d' ' -f1 "$f")" = "$2" ]; then
+        cut -d' ' -f2 "$f"
+    else
+        now=$(date +%s)
+        echo "$2 $now" > "$f"
+        echo "$now"
+    fi
+}
 
-echo "$name stopped — state: $st | $kind: $why"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
 
-if [ "$quiet" != "--quiet" ]; then
-    osascript -e "display notification \"$kind — $why\" with title \"$name\"" >/dev/null 2>&1 || true
-    herdr notification show "$name: $kind" --body "$why" --sound done >/dev/null 2>&1 || true
+# Looks at one agent once. Writes "<state>|<KIND>|<why>" to $tmp/<name> when it has
+# stopped for real; writes nothing while it is working or only waiting on itself.
+check_one() {
+    n="$1"
+    set -- $(status_of "$n")
+    st="$1"; seq="${2:--}"
+    rm -f "$tmp/$n.note"
+    case "$st" in
+        working) rm -f "$statedir/$n.background"; return 0 ;;
+        missing) printf '%s|GONE|the pane is gone — the agent exited or was fired\n' "$st" > "$tmp/$n"; return 0 ;;
+    esac
+    v=$(classify_pane "$n" "$st")
+    case "$v" in
+        BACKGROUND\|*)
+            first=$(bg_first_seen "$n" "$seq")
+            idle_for=$(( $(date +%s) - first ))
+            if [ "$idle_for" -lt "$grace" ]; then
+                echo "$n: ${v#*|} for ${idle_for}s" > "$tmp/$n.note"
+                return 0
+            fi
+            v="$(classify_pane "$n" "$st" ignore-background) · a background command has been running for ${idle_for}s"
+            ;;
+        PERMISSION\|* | *"|closing line: "*) ;;
+        *)
+            # No closing line: give a just-finished background command time to wake the agent.
+            sleep "$settle"
+            set -- $(status_of "$n")
+            if [ "$1" != "$st" ] || [ "${2:--}" != "$seq" ]; then
+                return 0
+            fi
+            v=$(classify_pane "$n" "$st")
+            case "$v" in BACKGROUND\|*) return 0 ;; esac
+            ;;
+    esac
+    rm -f "$statedir/$n.background"
+    printf '%s|%s\n' "$st" "$v" > "$tmp/$n"
+}
+
+start=$(date +%s)
+limit="${timeout:-43200}"
+while :; do
+    for name in $names; do
+        check_one "$name"
+    done
+    stopped=""
+    for name in $names; do
+        if [ -f "$tmp/$name" ]; then stopped="$stopped $name"; fi
+    done
+    if [ -n "$stopped" ]; then break; fi
+    if [ $(( $(date +%s) - start )) -ge "$limit" ]; then
+        set -- $names
+        if [ $# -eq 1 ]; then
+            echo "$1 still working after ${limit}s — re-arm: await $1 --timeout $limit"
+        else
+            echo "still working after ${limit}s:$names — re-arm: await$names --timeout $limit"
+        fi
+        cat "$tmp"/*.note 2>/dev/null || true
+        exit 5
+    fi
+    sleep "$poll"
+done
+
+code=0
+rank() { case "$1" in 4) echo 4 ;; 3) echo 3 ;; 1) echo 2 ;; *) echo 1 ;; esac; }
+working=""
+for name in $names; do
+    if [ ! -f "$tmp/$name" ]; then
+        working="$working $name"
+        continue
+    fi
+    line=$(cat "$tmp/$name")
+    st=${line%%|*}
+    rest=${line#*|}
+    kind=${rest%%|*}
+    why=${rest#*|}
+    echo "$name stopped — state: $st | $kind: $why"
+    if [ "$quiet" != "--quiet" ]; then
+        osascript -e "display notification \"$kind — $why\" with title \"$name\"" >/dev/null 2>&1 || true
+        herdr notification show "$name: $kind" --body "$why" --sound done >/dev/null 2>&1 || true
+    fi
+    case "$kind" in
+        DONE) c=0 ;;
+        ASKING | WAITING-ON-INPUT) c=3 ;;
+        BLOCKED | PERMISSION) c=4 ;;
+        *) c=1 ;;
+    esac
+    if [ "$(rank "$c")" -gt "$(rank "$code")" ]; then code=$c; fi
+done
+if [ -n "$working" ]; then
+    echo "still working:$working — re-arm: await$working${timeout:+ --timeout $timeout}"
+    cat "$tmp"/*.note 2>/dev/null || true
 fi
-
-case "$kind" in
-    DONE) exit 0 ;;
-    ASKING | WAITING-ON-INPUT) exit 3 ;;
-    BLOCKED) exit 4 ;;
-    *) exit 1 ;;
-esac
+exit "$code"

@@ -1,0 +1,171 @@
+#!/bin/sh
+# await-ci — wait until the GitLab pipeline of one commit finishes, then say how it ended.
+#
+#   await-ci --sha <sha> --mr <iid>     [--repo <dir> | --project <group/repo>] [--interval 60] [--timeout <seconds>]
+#   await-ci --sha <sha> --ref <branch> [--repo <dir> | --project <group/repo>] [--interval 60] [--timeout <seconds>]
+#   await-ci -h | --help
+#
+# With --mr it waits for the merge request's head pipeline once <sha> is the head (or, when
+# the head has moved on, for the newest pipeline of the merge request run on <sha>), and then
+# until GitLab has finished checking whether the merge request can be merged: "pipeline green"
+# and "mergeable" are read together before a merge. With --ref it waits for the newest
+# pipeline of that branch or tag run on <sha>. No pipeline yet is not an error: a push may
+# still be on its way, so it waits for one to appear.
+#
+# The sha is compared by prefix in both directions, so a short sha matches the full one
+# GitLab returns. Anything that is not 7 to 40 hexadecimal characters is refused at once
+# with exit 2. That is the case where a sha was taken from the output of a script that
+# failed — a merge stopped on a conflict prints the conflicting paths, not a commit — and a
+# watcher handed a file name would match nothing and wait forever. Check the exit code of
+# whatever produced the sha before you chain on it.
+#
+# Output, one line: pipeline <id> <status> <sha> [MR !<iid> merge status <status>] <url>,
+# followed by one "failed job <id> <stage> <name>" line per failed job when it failed.
+#
+# Exit codes: 0 success · 3 failed · 4 canceled, skipped or manual · 5 not finished after
+# --timeout · 2 the arguments were refused · 1 GitLab did not answer three polls in a row.
+#
+# GitLab is reached through `glab api`: with --repo (default: the current directory) the
+# project is the one that checkout's remote points at, --project names it as group/repo.
+
+set -u  # no -e: a GitLab failure is counted by api(), not fatal on the first one
+
+usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
+die() { echo "await-ci: $*" >&2; exit 2; }
+
+sha=""; mr=""; ref=""; repo="."; project=""; interval=60; timeout=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h | --help) usage; exit 0 ;;
+        --sha)      [ $# -ge 2 ] || die "--sha needs a value"; sha="$2"; shift 2 ;;
+        --mr)       [ $# -ge 2 ] || die "--mr needs a value"; mr="$2"; shift 2 ;;
+        --ref)      [ $# -ge 2 ] || die "--ref needs a value"; ref="$2"; shift 2 ;;
+        --repo)     [ $# -ge 2 ] || die "--repo needs a value"; repo="$2"; shift 2 ;;
+        --project)  [ $# -ge 2 ] || die "--project needs a value"; project="$2"; shift 2 ;;
+        --interval) [ $# -ge 2 ] || die "--interval needs a value"; interval="$2"; shift 2 ;;
+        --timeout)  [ $# -ge 2 ] || die "--timeout needs a value"; timeout="$2"; shift 2 ;;
+        *)          die "unknown argument '$1' (see: await-ci --help)" ;;
+    esac
+done
+
+[ -n "$sha" ] || die "--sha is required"
+if ! printf '%s' "$sha" | grep -Eq '^[0-9a-fA-F]{7,40}$'; then
+    die "'$sha' is not a commit sha (7 to 40 hexadecimal characters). If it came from another
+script's output, that script failed: read its exit code and output before chaining on it."
+fi
+sha=$(printf '%s' "$sha" | tr 'A-F' 'a-f')
+[ -n "$mr" ] || [ -n "$ref" ] || die "need --mr <iid> or --ref <branch>"
+[ -z "$mr" ] || [ -z "$ref" ] || die "--mr and --ref exclude each other"
+[ -z "$mr" ] || printf '%s' "$mr" | grep -Eq '^[0-9]+$' || die "--mr '$mr' is not a merge request number"
+command -v glab >/dev/null 2>&1 || { echo "await-ci: glab is required (brew install glab, then glab auth login)" >&2; exit 1; }
+command -v python3 >/dev/null 2>&1 || { echo "await-ci: python3 is required" >&2; exit 1; }
+
+if [ -n "$project" ]; then
+    proj="projects/$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$project")"
+else
+    cd "$repo" 2>/dev/null || die "no such directory: $repo"
+    proj="projects/:id"
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# Writes the answer to stdout; called with a redirection, never in $( ), so that the count
+# of failures in a row lives in this shell and the third one can end the watch.
+failures=0
+api() {
+    if glab api "$1" 2>/dev/null; then
+        failures=0
+        return 0
+    fi
+    failures=$((failures + 1))
+    if [ "$failures" -ge 3 ]; then
+        echo "await-ci: GitLab did not answer three polls in a row (last: $1)" >&2
+        exit 1
+    fi
+    return 1
+}
+
+# Prints "<pipeline id> <status> <sha> <url> <merge status>" for the pipeline of the sha,
+# or "none - - - <merge status>". Arguments: the sha, the pipeline list file, and the merge
+# request file or "-".
+pick='
+import json, sys
+want, list_file, mr_file = sys.argv[1:4]
+pipelines = json.load(open(list_file))
+mr = json.load(open(mr_file)) if mr_file != "-" else None
+def same(a, b):
+    a, b = (a or "").lower(), (b or "").lower()
+    return bool(a) and bool(b) and (a.startswith(b) or b.startswith(a))
+merge_status = (mr or {}).get("detailed_merge_status") or "-"
+found = None
+if mr and same(mr.get("sha"), want) and mr.get("head_pipeline"):
+    found = mr["head_pipeline"]
+if found is None:
+    for p in pipelines or []:
+        if same(p.get("sha"), want):
+            found = p
+            break
+if found is None:
+    print("none - - -", merge_status)
+else:
+    print(found["id"], found["status"], found.get("sha") or want, found.get("web_url") or "-", merge_status)
+'
+
+if [ -n "$mr" ]; then
+    what="MR !$mr"
+else
+    what="ref $ref"
+    ref_q=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$ref")
+fi
+
+start=$(date +%s)
+limit="${timeout:-43200}"
+while :; do
+    found=""
+    if [ -n "$mr" ]; then
+        if api "$proj/merge_requests/$mr" > "$tmp/mr" && api "$proj/merge_requests/$mr/pipelines?per_page=50" > "$tmp/list"; then
+            found=$(python3 -c "$pick" "$sha" "$tmp/list" "$tmp/mr")
+        fi
+    else
+        if api "$proj/pipelines?ref=$ref_q&order_by=id&sort=desc&per_page=50" > "$tmp/list"; then
+            found=$(python3 -c "$pick" "$sha" "$tmp/list" -)
+        fi
+    fi
+    if [ -n "$found" ]; then
+        set -- $found
+        id="$1"; status="$2"; psha="$3"; url="$4"; merge="$5"
+        case "$status" in
+            success | failed | canceled | skipped | manual)
+                # GitLab rechecks mergeability after a pipeline ends; a merge decided on
+                # "checking" is a merge decided on nothing.
+                case "$merge" in
+                    unchecked | checking | preparing | approvals_syncing) ;;
+                    *) break ;;
+                esac
+                ;;
+        esac
+    fi
+    if [ $(( $(date +%s) - start )) -ge "$limit" ]; then
+        echo "await-ci: no final pipeline status for $sha in $what after ${limit}s (${found:-no answer}) — re-arm the same command"
+        exit 5
+    fi
+    sleep "$interval"
+done
+
+line="pipeline $id $status $psha"
+if [ -n "$mr" ]; then line="$line MR !$mr merge status $merge"; fi
+echo "$line $url"
+if [ "$status" = failed ]; then
+    api "$proj/pipelines/$id/jobs?scope%5B%5D=failed&per_page=100" > "$tmp/jobs" && python3 -c '
+import json, sys
+for j in json.load(open(sys.argv[1])):
+    print("failed job", j["id"], j.get("stage", "-"), j["name"])
+' "$tmp/jobs" || true
+fi
+
+case "$status" in
+    success) exit 0 ;;
+    failed) exit 3 ;;
+    *) exit 4 ;;
+esac

@@ -1,0 +1,178 @@
+#!/bin/sh
+# await-job — wait until a GitLab CI job finishes — a deploy, a rollout, any named job — and say how.
+#
+#   await-job --id <job-id>                       [options]
+#   await-job --name <job> --after-job <job-id>   [--ref <ref>] [options]
+#   await-job --name <job> --since <time>         [--ref <ref>] [options]
+#   await-job -h | --help
+#   options: [--repo <dir> | --project <group/repo>] [--interval 60] [--timeout <seconds>]
+#
+# Three ways to say which job:
+#   --id         that very job. Use it when the job you care about is already running.
+#   --after-job  the first job named <job> with an id above a job that has already
+#                finished — typically the last finished rollout before your merge. A job
+#                that has not finished is refused with exit 2: the job you want may be that
+#                very one, and waiting for one after it can wait forever. Pass it to --id.
+#   --since      the first job named <job> created at or after <time>, ISO 8601
+#                (2026-01-31T21:40:00Z; a time without a zone is UTC) — the time of your
+#                merge, for example. It needs no job id at all.
+#
+# The first job after the mark is the one reported, even when it was canceled because a
+# newer one superseded it; the newer ones are named in a note, so that you can re-arm on
+# one of them with --id.
+#
+# Output, one line: job <id> <name> <status> ref <ref> sha <sha> finished <time> <url>.
+# Exit codes: 0 success · 3 failed · 4 canceled, skipped or manual · 5 not finished after
+# --timeout · 2 the arguments were refused · 1 GitLab did not answer three polls in a row.
+#
+# GitLab is reached through `glab api`: with --repo (default: the current directory) the
+# project is the one that checkout's remote points at, --project names it as group/repo.
+# Jobs are looked up among the project's hundred newest.
+
+set -u  # no -e: a GitLab failure is counted by api(), not fatal on the first one
+
+usage() { sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; }
+die() { echo "await-job: $*" >&2; exit 2; }
+
+id=""; name=""; after=""; since=""; ref=""; repo="."; project=""; interval=60; timeout=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h | --help) usage; exit 0 ;;
+        --id)        [ $# -ge 2 ] || die "--id needs a value"; id="$2"; shift 2 ;;
+        --name)      [ $# -ge 2 ] || die "--name needs a value"; name="$2"; shift 2 ;;
+        --after-job) [ $# -ge 2 ] || die "--after-job needs a value"; after="$2"; shift 2 ;;
+        --since)     [ $# -ge 2 ] || die "--since needs a value"; since="$2"; shift 2 ;;
+        --ref)       [ $# -ge 2 ] || die "--ref needs a value"; ref="$2"; shift 2 ;;
+        --repo)      [ $# -ge 2 ] || die "--repo needs a value"; repo="$2"; shift 2 ;;
+        --project)   [ $# -ge 2 ] || die "--project needs a value"; project="$2"; shift 2 ;;
+        --interval)  [ $# -ge 2 ] || die "--interval needs a value"; interval="$2"; shift 2 ;;
+        --timeout)   [ $# -ge 2 ] || die "--timeout needs a value"; timeout="$2"; shift 2 ;;
+        *)           die "unknown argument '$1' (see: await-job --help)" ;;
+    esac
+done
+
+is_id() { printf '%s' "$1" | grep -Eq '^[0-9]+$'; }
+if [ -n "$id" ]; then
+    [ -z "$name$after$since$ref" ] || die "--id takes no --name, --after-job, --since or --ref"
+    is_id "$id" || die "--id '$id' is not a job id"
+else
+    [ -n "$name" ] || die "need --id <job-id>, or --name <job> with --after-job or --since"
+    [ -n "$after" ] || [ -n "$since" ] || die "--name needs --after-job <finished job id> or --since <time>"
+    [ -z "$after" ] || [ -z "$since" ] || die "--after-job and --since exclude each other"
+    [ -z "$after" ] || is_id "$after" || die "--after-job '$after' is not a job id"
+fi
+command -v glab >/dev/null 2>&1 || { echo "await-job: glab is required (brew install glab, then glab auth login)" >&2; exit 1; }
+command -v python3 >/dev/null 2>&1 || { echo "await-job: python3 is required" >&2; exit 1; }
+
+if [ -n "$since" ]; then
+    since=$(python3 -c '
+import datetime, sys
+t = datetime.datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
+if t.tzinfo is None:
+    t = t.replace(tzinfo=datetime.timezone.utc)
+print(t.isoformat())
+' "$since" 2>/dev/null) || die "--since is not an ISO 8601 time (2026-01-31T21:40:00Z)"
+fi
+
+if [ -n "$project" ]; then
+    proj="projects/$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$project")"
+else
+    cd "$repo" 2>/dev/null || die "no such directory: $repo"
+    proj="projects/:id"
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# Writes the answer to stdout; called with a redirection, never in $( ), so that the count
+# of failures in a row lives in this shell and the third one can end the watch.
+failures=0
+api() {
+    if glab api "$1" 2>/dev/null; then
+        failures=0
+        return 0
+    fi
+    failures=$((failures + 1))
+    if [ "$failures" -ge 3 ]; then
+        echo "await-job: GitLab did not answer three polls in a row (last: $1)" >&2
+        exit 1
+    fi
+    return 1
+}
+
+FINAL="success failed canceled skipped manual"
+
+# --after-job must name a job that has already finished.
+if [ -n "$after" ]; then
+    if ! api "$proj/jobs/$after" > "$tmp/mark" || ! mark=$(python3 -c '
+import json, sys
+j = json.load(open(sys.argv[1]))
+print(j["status"], j.get("name", "-"))
+' "$tmp/mark" 2>/dev/null); then
+        die "job $after was not found in this project"
+    fi
+    mark_status=${mark%% *}
+    case " $FINAL " in
+        *" $mark_status "*) ;;
+        *) die "job $after (${mark#* }) is still $mark_status, so it cannot mark \"after\": the job you
+are waiting for may be this one. Wait for it with: await-job --id $after" ;;
+    esac
+fi
+
+# Prints "<status>|<report line>|<newer ids>" for the job to report, or "none".
+pick='
+import datetime, json, sys
+mode, list_file, name, after, since, ref = sys.argv[1:7]
+data = json.load(open(list_file))
+jobs = [data] if mode == "id" else data
+def created(j):
+    return datetime.datetime.fromisoformat(j["created_at"].replace("Z", "+00:00"))
+if mode != "id":
+    jobs = [j for j in jobs
+            if j.get("name") == name
+            and (not ref or j.get("ref") == ref)
+            and (not after or j["id"] > int(after))
+            and (not since or created(j) >= datetime.datetime.fromisoformat(since))]
+    jobs.sort(key=lambda j: j["id"])
+if not jobs:
+    print("none")
+    raise SystemExit
+j, newer = jobs[0], [str(x["id"]) for x in jobs[1:]]
+line = "job {} {} {} ref {} sha {} finished {} {}".format(
+    j["id"], j.get("name", "-"), j["status"], j.get("ref") or "-",
+    ((j.get("commit") or {}).get("id") or "-")[:12], j.get("finished_at") or "-", j.get("web_url") or "-")
+print(j["status"] + "|" + line + "|" + " ".join(newer))
+'
+
+if [ -n "$id" ]; then
+    what="job $id"; path="$proj/jobs/$id"; mode=id
+else
+    what="the first $name job after ${after:+job $after}${since}"; path="$proj/jobs?per_page=100"; mode=list
+fi
+
+start=$(date +%s)
+limit="${timeout:-43200}"
+found=""
+while :; do
+    if api "$path" > "$tmp/jobs"; then
+        found=$(python3 -c "$pick" "$mode" "$tmp/jobs" "$name" "$after" "$since" "$ref")
+        status=${found%%|*}
+        case " $FINAL " in *" $status "*) break ;; esac
+    fi
+    if [ $(( $(date +%s) - start )) -ge "$limit" ]; then
+        echo "await-job: $what has not finished after ${limit}s (${found:-no answer}) — re-arm the same command"
+        exit 5
+    fi
+    sleep "$interval"
+done
+
+rest=${found#*|}
+echo "${rest%%|*}"
+newer=${rest#*|}
+[ -z "$newer" ] || echo "note: newer $name jobs after it: $newer"
+
+case "$status" in
+    success) exit 0 ;;
+    failed) exit 3 ;;
+    *) exit 4 ;;
+esac
