@@ -1,0 +1,4 @@
+# <regex>	<file> [<file> ...] — see tests/stubs/glab
+^api projects/:id/jobs/5012$	job-5012-running.json job-5012-running.json job-5012-success.json
+^api projects/:id/jobs/5004$	job-5004-success.json
+^api projects/:id/jobs\?	jobs-1.json jobs-1.json jobs-2.json

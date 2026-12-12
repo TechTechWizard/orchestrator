@@ -1,0 +1,8 @@
+# The background command has just ended and the agent is not awake yet: idle, no closing
+# line, nothing running. A moment later it works again, then finishes.
+working -
+working -
+idle background-ended.txt
+working -
+working -
+done finished-status.txt

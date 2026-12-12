@@ -1,0 +1,21 @@
+⏺ First pass finished. One finding, P1-tests-1: two tests where one data-provider case is
+  enough. Two recommendations, both optional. Files: findings-pass1-tests.md and the
+  evidence next to it.
+
+  Открытые вопросы: нет.
+
+  СТАТУС: ГОТОВО
+
+✻ Baked for 14m 2s · done 3:31 PM
+
+※ recap: The goal was a first-pass review of the merge request against the tests standard.
+  It is finished with one finding about two tests that should be one data-provider case,
+  and two optional recommendations about fixture ids. The next step is the lead's call on
+  whether the finding goes to the author as is. (turn off recaps in /config)
+                                                       new task? /clear to save 176.4k tokens ·
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  Opus | ~/work/api | review-branch | (+0,-0)
+  [███░░░░░░░░░░░░░] 175k/1.0M (18%)
+  ⏵⏵ auto mode on (shift+tab to cycle)

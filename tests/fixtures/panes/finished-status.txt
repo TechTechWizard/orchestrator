@@ -1,0 +1,18 @@
+⏺ Bash(tail -5 /tmp/full-run.log)
+  ⎿  Tests:    1925 passed (6120 assertions)
+     Duration: 19m 40s
+
+⏺ The full run is green: 1925 tests passed. Every criterion of the ticket is checked, the
+  evidence is in the task folder.
+
+  Открытые вопросы: нет.
+
+  СТАТУС: ГОТОВО
+
+✻ Baked for 22m 5s · done 9:22 PM
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  Opus | ~/work/api | feature-branch | (+12,-3)
+  ⏵⏵ auto mode on (shift+tab to cycle)

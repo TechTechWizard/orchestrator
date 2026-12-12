@@ -1,0 +1,2 @@
+# <regex>	<file> [<file> ...] — see tests/stubs/glab
+^api projects/group%2Fapp/pipelines\?ref=feature%2Fx	pipelines-1.json pipelines-2.json
