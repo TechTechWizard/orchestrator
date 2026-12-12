@@ -70,6 +70,13 @@ the review. Write it up with the `clickup` skill's bug protocol (observed proble
 name, real reproduction steps, layer tag) and hand it to the lead — creating it in
 ClickUp only if they ask.
 
+One out-of-scope defect you go looking for. When the diff changes a rule — a boundary, a
+sign, an aggregate — and you judge whether the change does what its task asks, search the
+code that computes the same value elsewhere for the same rule: models, helpers and views the
+diff did not touch, found by the name of the value and by the rule itself. A rule changed in
+one place and left old in its neighbour is a defect a review of the diff alone cannot see.
+Report such a finding on its own line, marked **outside the diff**, and write it up as above.
+
 ## Not yours
 
 - Writing or fixing product code.
