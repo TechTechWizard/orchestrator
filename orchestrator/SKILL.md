@@ -98,6 +98,6 @@ rules.
 | Pipeline | chain, unattended, after the merge, await-mr, sequence, следи, watch my queue, await-validation, CI, pipeline, deploy, await-ci, await-job | protocols/pipeline.md |
 | Status | who is working, что с агентами, roster, snapshot, transcript | protocols/status.md |
 | Unblock | blocked, stuck, застрял, lost the task, restart it | protocols/unblock.md |
-| Evidence | what an agent leaves behind, folder layout, screenshots, handover, archive | protocols/reports.md |
+| Evidence | what an agent leaves behind, folder layout, screenshots, handover, archive, review findings, second pass | protocols/reports.md |
 | Roles | new role, add an agent, реестр ролей, change a mandate | protocols/roles.md |
 | Handoff | accept the result, готово, collect, proof, принять работу | protocols/handoff.md |
